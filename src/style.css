@@ -134,6 +134,15 @@ aside li.current>span { background:var(--green); border-color:var(--green); colo
 .unit-input input { font-size:36px; }
 .unit-input.large input { font-size:50px; }
 .weight-block>small { color:var(--muted); }
+.weight-block select { width:100%; height:44px; margin:10px 0 10px; padding:0 10px; border:1px solid var(--line); background:white; color:var(--ink); }
+.container-manager-button { margin:0 0 18px; font-size:12px; }
+.container-list { max-height:230px; overflow:auto; border-top:1px solid var(--line); }
+.container-list-item { display:flex; align-items:center; justify-content:space-between; gap:15px; padding:12px 0; border-bottom:1px solid var(--line); }
+.container-list-item span { display:flex; flex-direction:column; gap:3px; }
+.container-list-item small { color:var(--muted); }
+.container-weight-input { display:flex; align-items:baseline; height:48px; margin:8px 0 4px; padding:0 13px; border:1px solid #aaa; background:white; }
+.container-weight-input input { min-width:0; width:100%; border:0; outline:0; background:transparent; font:500 20px 'DM Mono'; }
+.container-weight-input b { color:var(--muted); font:12px 'DM Mono'; }
 .portion-block { background:var(--green); color:white; }
 .portion-block .kicker { color:var(--lime); }
 .portion-block .unit-input { border-color:#91aa9e; }
