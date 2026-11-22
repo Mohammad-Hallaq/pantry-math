@@ -4,6 +4,12 @@ const PRODUCTS_KEY = 'pantry-math:products';
 const RECIPES_KEY = 'pantry-math:recipes';
 const DAILY_LOGS_KEY = 'pantry-math:daily-logs';
 const ARCHIVES_KEY = 'pantry-math:monthly-archives';
+const COOKING_CONTAINERS_KEY = 'pantry-math:cooking-containers';
+const DEFAULT_COOKING_CONTAINERS = [
+  { id: 'big', name: 'Big pot', weightG: 1469 },
+  { id: 'medium', name: 'Medium pot', weightG: 1125 },
+  { id: 'tray', name: 'Oven tray', weightG: 537 }
+];
 
 function read(key, fallback) {
   try { return JSON.parse(localStorage.getItem(key)) ?? fallback; }
@@ -40,6 +46,26 @@ export function saveProduct(product) {
 }
 
 export const getProductByBarcode = (barcode) => getProducts().find((item) => item.barcode === barcode) ?? null;
+
+export function getCookingContainers() {
+  return read(COOKING_CONTAINERS_KEY, DEFAULT_COOKING_CONTAINERS).map((item) => ({
+    ...item,
+    weightG: Number(item.weightG)
+  })).filter((item) => item.id && item.name && Number.isFinite(item.weightG) && item.weightG > 0);
+}
+
+export function saveCookingContainer(container) {
+  const containers = getCookingContainers();
+  const normalized = { ...container, id: container.id || crypto.randomUUID(), name: String(container.name).trim(), weightG: Number(container.weightG) };
+  const index = containers.findIndex((item) => item.id === normalized.id);
+  if (index >= 0) containers[index] = normalized; else containers.push(normalized);
+  localStorage.setItem(COOKING_CONTAINERS_KEY, JSON.stringify(containers));
+  return normalized;
+}
+
+export function deleteCookingContainer(id) {
+  localStorage.setItem(COOKING_CONTAINERS_KEY, JSON.stringify(getCookingContainers().filter((item) => item.id !== id)));
+}
 export const getRecipes = () => read(RECIPES_KEY, []);
 
 export function saveRecipe(recipe) {
@@ -100,7 +126,8 @@ export function createBackupData() {
     products: getProducts(),
     recipes: getRecipes(),
     dailyLogs: getAllDailyLogs(),
-    monthlyArchives: getMonthlyArchives()
+    monthlyArchives: getMonthlyArchives(),
+    cookingContainers: getCookingContainers()
   };
 }
 
@@ -112,5 +139,6 @@ export function restoreBackupData(data) {
   localStorage.setItem(RECIPES_KEY, JSON.stringify(data.recipes));
   localStorage.setItem(DAILY_LOGS_KEY, JSON.stringify(data.dailyLogs));
   localStorage.setItem(ARCHIVES_KEY, JSON.stringify(data.monthlyArchives));
+  if (Array.isArray(data.cookingContainers)) localStorage.setItem(COOKING_CONTAINERS_KEY, JSON.stringify(data.cookingContainers));
 }
 
