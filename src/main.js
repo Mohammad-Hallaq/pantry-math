@@ -111,6 +111,7 @@ function closeRecipeEditor() { $('#recipe-editor').hidden = true; $('#recipes-ho
 
 function renderRecipes() {
   if (!$('#recipe-editor').hidden && activeRecipe) return;
+  renderRecipeContainersSummary();
   const recipes = getRecipes();
   $('#recipes-list').innerHTML = recipes.length ? recipes.map((recipe) => { const total = recipeTotal(recipe); return `<button class="saved-card recipe-card" data-recipe="${recipe.id}"><span class="card-kicker">${recipe.ingredients.length} ingredient${recipe.ingredients.length === 1 ? '' : 's'}</span><strong>${escapeHtml(recipe.name)}</strong><small>${formatNutrition(total.calories, 'calories')} kcal total${recipe.cookedWeightG ? ` · ${recipe.cookedWeightG} g cooked` : ''}</small></button>`; }).join('') : '<div class="empty-state">No recipes yet. Create one to calculate a cooked batch and portion.</div>';
 }
@@ -156,6 +157,13 @@ function renderContainerList() {
   $('#container-list').innerHTML = containers.length ? containers.map((item) =>
     `<div class="container-list-item" data-container-id="${escapeHtml(item.id)}"><span><strong>${escapeHtml(item.name)}</strong><small>${roundToTwo(item.weightG)} g empty</small></span><button type="button" class="remove-container icon-button" aria-label="Remove ${escapeHtml(item.name)}">×</button></div>`
   ).join('') : '<p class="empty-state small">No saved containers yet.</p>';
+}
+
+function renderRecipeContainersSummary() {
+  const containers = getCookingContainers().sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }));
+  $('#recipe-containers-list').innerHTML = containers.length ? containers.map((item) =>
+    `<div class="container-summary-card"><span class="card-kicker">Empty weight</span><strong>${escapeHtml(item.name)}</strong><small>${roundToTwo(item.weightG)} g</small></div>`
+  ).join('') : '<p class="empty-state small">No cooking containers saved yet.</p>';
 }
 
 function openContainerManager() {
@@ -581,9 +589,13 @@ $('#container-form').addEventListener('submit', (event) => {
     return;
   }
   const saved = saveCookingContainer({ name, weightG });
-  renderCookingContainerOptions(saved.id);
+  renderContainerList();
+  renderRecipeContainersSummary();
+  if (activeRecipe && !$('#recipe-editor').hidden) {
+    renderCookingContainerOptions(saved.id);
+    setCookingWeightMode();
+  }
   $('#container-dialog').close();
-  setCookingWeightMode();
 });
 $('#container-list').addEventListener('click', (event) => {
   const button = event.target.closest('.remove-container');
@@ -591,11 +603,15 @@ $('#container-list').addEventListener('click', (event) => {
   const id = button.closest('[data-container-id]').dataset.containerId;
   const container = getCookingContainers().find((item) => item.id === id);
   if (!container || !confirm(`Remove “${container.name}” from your cooking containers?`)) return;
-  const wasSelected = $('#cooking-container').value === id;
+  const editorOpen = Boolean(activeRecipe) && !$('#recipe-editor').hidden;
+  const wasSelected = editorOpen && $('#cooking-container').value === id;
   deleteCookingContainer(id);
   renderContainerList();
-  renderCookingContainerOptions(wasSelected ? 'none' : $('#cooking-container').value);
-  if (wasSelected) setCookingWeightMode(false);
+  renderRecipeContainersSummary();
+  if (editorOpen) {
+    renderCookingContainerOptions(wasSelected ? 'none' : $('#cooking-container').value);
+    if (wasSelected) setCookingWeightMode(false);
+  }
 });
 document.addEventListener('focusout', (event) => { if (!event.target.matches('input[data-round]') || event.target.value === '') return; event.target.value = roundToTwo(event.target.value); event.target.dispatchEvent(new Event('input', { bubbles: true })); });
 $('#duplicate-recipe').addEventListener('click', () => { const now = new Date().toISOString(); activeRecipe = { ...structuredClone(activeRecipe), id: crypto.randomUUID(), name: `${$('#recipe-name').value || activeRecipe.name} (copy)`, createdAt: now, updatedAt: now }; $('#recipe-name').value = activeRecipe.name; $('#recipe-status').textContent = 'Copy created. Save when ready.'; });
