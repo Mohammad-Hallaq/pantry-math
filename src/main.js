@@ -1,7 +1,7 @@
 import './style.css';
 import { BrowserMultiFormatReader } from '@zxing/browser';
 import { NUTRIENTS, EMPTY_NUTRITION, calculateNutritionForWeight, calculateServingNutrition, sumNutrition, calculateNutritionPer100g, calculatePortionNutrition, calculateNetWeight, isNutritionGoalMet, formatNutrition, isValidNutrition, normalizeNutrition, roundToTwo } from './nutrition.js';
-import { getProducts, saveProduct, getProductByBarcode, productNutrition, getRecipes, saveRecipe, deleteRecipe, getDailyLog, saveDailyLog, getAllDailyLogs, getMonthlyArchives, saveMonthlyArchive, undoMonthlyArchive, createBackupData, restoreBackupData } from './storage.js';
+import { getProducts, saveProduct, getProductByBarcode, productNutrition, getCookingContainers, saveCookingContainer, deleteCookingContainer, getRecipes, saveRecipe, deleteRecipe, getDailyLog, saveDailyLog, getAllDailyLogs, getMonthlyArchives, saveMonthlyArchive, undoMonthlyArchive, createBackupData, restoreBackupData } from './storage.js';
 
 const $ = (selector) => document.querySelector(selector);
 const nutrientLabels = { calories: 'Calories', protein: 'Protein', carbs: 'Carbs', fat: 'Fat', fiber: 'Fiber', sugar: 'Sugar' };
@@ -42,6 +42,18 @@ function nutritionInputs(container, nutrition = EMPTY_NUTRITION) {
   container.innerHTML = NUTRIENTS.map((key) => `<label>${nutrientLabels[key]}<span><input id="product-${key}" data-nutrient="${key}" data-round type="number" min="0" step="any" value="${nutrition[key] ?? 0}"><b>${key === 'calories' ? 'kcal' : 'g'}</b></span></label>`).join('');
 }
 
+function normalizedProductName(value) {
+  return String(value ?? '').trim().replace(/\s+/g, ' ').toLocaleLowerCase();
+}
+
+function findDuplicateProduct(product, name) {
+  const normalizedName = normalizedProductName(name);
+  return getProducts().find((item) => item.id !== product?.id && (
+    (product?.barcode && item.barcode === product.barcode) ||
+    (normalizedName && normalizedProductName(item.name) === normalizedName)
+  )) ?? null;
+}
+
 function showProduct(product) {
   activeProduct = product;
   $('#product-brand').textContent = product.brand || (product.barcode ? 'Packaged product' : 'Manual ingredient');
@@ -65,7 +77,7 @@ async function lookupBarcode(value) {
   const barcode = cleanBarcode(value); $('#barcode').value = barcode;
   if (!isValidBarcode(barcode)) { setStatus('Enter a barcode containing 8 to 14 digits.', 'error'); return; }
   const local = getProductByBarcode(barcode);
-  if (local) { setStatus('Found your locally verified version.', 'success'); showProduct(local); return; }
+  if (local) { showProduct(local); setStatus('This product already exists in your list. The saved version is open below so you can review it.', 'error'); return; }
   setStatus('Looking up the product…', 'loading');
   try {
     const fields = 'code,product_name,generic_name,brands,image_front_small_url,image_front_url,nutriments';
@@ -90,7 +102,7 @@ function newRecipe() {
 function openRecipeEditor() {
   $('#recipes-home').hidden = true; $('#recipe-editor').hidden = false;
   $('#recipe-name').value = activeRecipe.name; $('#cooked-weight').value = activeRecipe.cookedWeightG || ''; $('#portion-weight').value = '';
-  $('#cooking-container').value = activeRecipe.weighingContainer || 'none'; $('#gross-cooked-weight').value = activeRecipe.grossCookedWeightG || '';
+  renderCookingContainerOptions(activeRecipe.weighingContainer || 'none'); $('#gross-cooked-weight').value = activeRecipe.grossCookedWeightG || '';
   setCookingWeightMode(false);
   $('#recipe-status').textContent = ''; renderRecipe();
 }
@@ -129,6 +141,30 @@ function updateCalculations() {
   $('#portion-error').textContent = !$('#portion-weight').value ? '' : !cookedValid ? 'Enter the final cooked weight first.' : portion <= 0 ? 'Portion weight must be greater than 0.' : portion > cooked ? 'Portion cannot be greater than the cooked batch.' : '';
   $('#portion-totals').innerHTML = macroMarkup(portionValid ? calculatePortionNutrition(total, cooked, portion) : EMPTY_NUTRITION);
   $('#breakdown-body').innerHTML = activeRecipe.ingredients.map((ingredient) => { const n = calculateNutritionForWeight(ingredient.nutritionPer100g, ingredient.weightG); return `<tr><td>${escapeHtml(ingredient.productName)}</td><td>${Number(ingredient.weightG) || 0} g</td><td>${formatNutrition(n.calories, 'calories')} kcal</td><td>${formatNutrition(n.protein, 'protein')} g</td><td>${formatNutrition(n.carbs, 'carbs')} g</td><td>${formatNutrition(n.fat, 'fat')} g</td></tr>`; }).join('');
+}
+
+function renderCookingContainerOptions(selected = $('#cooking-container').value || 'none') {
+  const containers = getCookingContainers().sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }));
+  $('#cooking-container').innerHTML = '<option value="none">Food only — no subtraction</option>' + containers.map((item) =>
+    `<option value="${escapeHtml(item.id)}" data-weight="${item.weightG}">${escapeHtml(item.name)} — ${roundToTwo(item.weightG)} g</option>`
+  ).join('');
+  $('#cooking-container').value = containers.some((item) => item.id === selected) ? selected : 'none';
+}
+
+function renderContainerList() {
+  const containers = getCookingContainers().sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }));
+  $('#container-list').innerHTML = containers.length ? containers.map((item) =>
+    `<div class="container-list-item" data-container-id="${escapeHtml(item.id)}"><span><strong>${escapeHtml(item.name)}</strong><small>${roundToTwo(item.weightG)} g empty</small></span><button type="button" class="remove-container icon-button" aria-label="Remove ${escapeHtml(item.name)}">×</button></div>`
+  ).join('') : '<p class="empty-state small">No saved containers yet.</p>';
+}
+
+function openContainerManager() {
+  renderContainerList();
+  $('#container-name').value = '';
+  $('#container-weight').value = '';
+  $('#container-error').textContent = '';
+  $('#container-dialog').showModal();
+  requestAnimationFrame(() => $('#container-name').focus());
 }
 
 function selectedContainerWeight() {
@@ -504,7 +540,23 @@ document.querySelectorAll('.nav-button').forEach((button) => button.addEventList
 $('#lookup-form').addEventListener('submit', (event) => { event.preventDefault(); lookupBarcode($('#barcode').value); });
 $('#manual-product').addEventListener('click', newManualProduct);
 $('#new-search').addEventListener('click', () => { $('#product-card').hidden = true; setStatus(); $('#barcode').value = ''; });
-$('#nutrition-form').addEventListener('submit', (event) => { event.preventDefault(); const name = $('#product-name-input').value.trim(); const nutrition = Object.fromEntries(NUTRIENTS.map((key) => [key, roundToTwo($(`[data-nutrient="${key}"]`).value)])); if (!name || !isValidNutrition(nutrition)) { setStatus('Enter a name and valid non-negative nutrition values.', 'error'); return; } activeProduct = saveProduct({ ...activeProduct, name, nutritionPer100g: nutrition, source: 'Saved locally' }); $('#source').textContent = activeProduct.source; nutritionInputs($('#product-nutrients'), nutrition); setStatus('Product saved and ready for recipes.', 'success'); renderProducts(); });
+$('#nutrition-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const name = $('#product-name-input').value.trim();
+  const nutrition = Object.fromEntries(NUTRIENTS.map((key) => [key, roundToTwo($(`[data-nutrient="${key}"]`).value)]));
+  if (!name || !isValidNutrition(nutrition)) { setStatus('Enter a name and valid non-negative nutrition values.', 'error'); return; }
+  const duplicate = findDuplicateProduct(activeProduct, name);
+  if (duplicate) {
+    showProduct(duplicate);
+    setStatus(`“${duplicate.name}” already exists in your product list. The saved product is open so you can review it before deciding what to do.`, 'error');
+    return;
+  }
+  activeProduct = saveProduct({ ...activeProduct, name, nutritionPer100g: nutrition, source: 'Saved locally' });
+  $('#source').textContent = activeProduct.source;
+  nutritionInputs($('#product-nutrients'), nutrition);
+  setStatus('Product saved and ready for recipes.', 'success');
+  renderProducts();
+});
 $('#products-list').addEventListener('click', (event) => { const card = event.target.closest('[data-product]'); if (card) showProduct(getProducts().find((product) => product.id === card.dataset.product)); });
 $('#open-camera').addEventListener('click', async () => { setStatus(); $('#open-camera').hidden = true; $('#scanner').hidden = false; try { const reader = new BrowserMultiFormatReader(); scannerControls = await reader.decodeFromVideoDevice(undefined, $('#scanner-video'), (result) => { if (result && isValidBarcode(result.getText())) { stopScanner(); lookupBarcode(result.getText()); } }); } catch (error) { stopScanner(); setStatus(error?.name === 'NotAllowedError' ? 'Camera permission was denied. Type the barcode instead.' : 'The camera could not start. Type the barcode instead.', 'error'); } });
 $('#close-camera').addEventListener('click', stopScanner);
@@ -517,6 +569,34 @@ $('#ingredient-scan').addEventListener('click', () => setView('products')); $('#
 $('#ingredients-list').addEventListener('input', (event) => { if (!event.target.classList.contains('ingredient-weight')) return; const ingredient = activeRecipe.ingredients.find((item) => item.id === event.target.closest('.ingredient-row').dataset.ingredient); ingredient.weightG = event.target.value; updateCalculations(); });
 $('#ingredients-list').addEventListener('click', (event) => { if (!event.target.classList.contains('remove-ingredient')) return; activeRecipe.ingredients = activeRecipe.ingredients.filter((item) => item.id !== event.target.closest('.ingredient-row').dataset.ingredient); renderRecipe(); });
 $('#cooked-weight').addEventListener('input', updateCalculations); $('#gross-cooked-weight').addEventListener('input', updateCookingWeight); $('#cooking-container').addEventListener('change', () => setCookingWeightMode()); $('#portion-weight').addEventListener('input', updateCalculations); $('#save-recipe').addEventListener('click', saveActiveRecipe);
+$('#manage-containers').addEventListener('click', openContainerManager);
+$('#close-container-dialog').addEventListener('click', () => $('#container-dialog').close());
+$('#container-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const name = $('#container-name').value.trim();
+  const weightG = roundToTwo($('#container-weight').value);
+  if (!name || weightG <= 0) { $('#container-error').textContent = 'Enter a name and an empty weight greater than 0 g.'; return; }
+  if (getCookingContainers().some((item) => normalizedProductName(item.name) === normalizedProductName(name))) {
+    $('#container-error').textContent = 'A container with this name already exists.';
+    return;
+  }
+  const saved = saveCookingContainer({ name, weightG });
+  renderCookingContainerOptions(saved.id);
+  $('#container-dialog').close();
+  setCookingWeightMode();
+});
+$('#container-list').addEventListener('click', (event) => {
+  const button = event.target.closest('.remove-container');
+  if (!button) return;
+  const id = button.closest('[data-container-id]').dataset.containerId;
+  const container = getCookingContainers().find((item) => item.id === id);
+  if (!container || !confirm(`Remove “${container.name}” from your cooking containers?`)) return;
+  const wasSelected = $('#cooking-container').value === id;
+  deleteCookingContainer(id);
+  renderContainerList();
+  renderCookingContainerOptions(wasSelected ? 'none' : $('#cooking-container').value);
+  if (wasSelected) setCookingWeightMode(false);
+});
 document.addEventListener('focusout', (event) => { if (!event.target.matches('input[data-round]') || event.target.value === '') return; event.target.value = roundToTwo(event.target.value); event.target.dispatchEvent(new Event('input', { bubbles: true })); });
 $('#duplicate-recipe').addEventListener('click', () => { const now = new Date().toISOString(); activeRecipe = { ...structuredClone(activeRecipe), id: crypto.randomUUID(), name: `${$('#recipe-name').value || activeRecipe.name} (copy)`, createdAt: now, updatedAt: now }; $('#recipe-name').value = activeRecipe.name; $('#recipe-status').textContent = 'Copy created. Save when ready.'; });
 $('#delete-recipe').addEventListener('click', () => { if (activeRecipe && confirm(`Delete “${activeRecipe.name || 'this recipe'}”?`)) { deleteRecipe(activeRecipe.id); closeRecipeEditor(); } });
