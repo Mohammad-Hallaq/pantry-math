@@ -313,6 +313,7 @@ function renderDailyLog() {
   const dayTotal = dailyTotal();
   $('#daily-totals').innerHTML = macroMarkup(dayTotal);
   renderDailyGoals(dayTotal);
+  renderPillTracker();
   $('#meal-sections').innerHTML = activeDayLog.meals.length ? activeDayLog.meals.map((meal) => {
     const items = activeDayLog.items.filter((item) => item.mealId === meal.id);
     const total = sumNutrition(items.map(dailyItemNutrition));
@@ -677,7 +678,112 @@ $('#backup-file').addEventListener('change', async (event) => {
     const data = JSON.parse(await file.text());
     if (!confirm('Restore this backup? Current Pantry Math data on this device will be replaced.')) return;
     restoreBackupData(data); activeDayLog = null; activeRecipe = null; selectedArchiveMonth = null;
-    renderProducts(); renderRecipes(); setLogDate(localDateKey()); renderHistory();
+    
+const pillTimeKey = 'pantry-math:pill-time';
+const pillNotificationTag = 'pantry-math:pill-reminder';
+let lastPillReminder = '';
+const pillPanel = document.createElement('section');
+pillPanel.className = 'daily-goals';
+pillPanel.innerHTML = `
+  <h2>Daily pill</h2>
+  <label>Reminder time <input id="pill-time" type="time"></label>
+  <label><input id="pill-taken" type="checkbox"> Took my pill</label>
+  <button id="pill-enable-alerts" class="secondary" type="button">Enable device notifications</button>
+  <small>Keep Pantry Math open and active for timed reminders.</small>
+  <p id="pill-notification-status" role="status"></p>
+`;
+$('#today-view .daily-summary').after(pillPanel);
+const pillBanner = document.createElement('p');
+pillBanner.className = 'status';
+pillBanner.hidden = true;
+pillBanner.setAttribute('role', 'status');
+$('.topbar').after(pillBanner);
+
+function renderPillTracker() {
+  $('#pill-time').value = localStorage.getItem(pillTimeKey) ?? '';
+  $('#pill-taken').checked = activeDayLog.pillTaken === true;
+}
+
+async function closePillNotification() {
+  const registration = await navigator.serviceWorker?.getRegistration();
+  const notifications = await registration?.getNotifications({ tag: pillNotificationTag });
+  notifications?.forEach((notification) => notification.close());
+}
+
+function pillReminderMessage(now, time) {
+  const today = localDateKey(now);
+  const due = new Date(`${today}T${time}`);
+  const tomorrow = new Date(now);
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  const upcomingDate = localDateKey(tomorrow);
+  const upcoming = new Date(`${upcomingDate}T${time}`);
+  for (const [date, target] of [[today, due], [upcomingDate, upcoming]]) {
+    if (!getDailyLog(date).pillTaken && Math.floor((now - target) / 60000) === -5) {
+      return 'Your daily pill is due in 5 minutes.';
+    }
+  }
+  if (getDailyLog(today).pillTaken || now < due) return '';
+  return 'Your daily pill reminder is due. Check it off in Today once taken.';
+}
+
+async function checkPillReminder() {
+  const time = localStorage.getItem(pillTimeKey);
+  const now = new Date();
+  const message = time ? pillReminderMessage(now, time) : '';
+  pillBanner.hidden = !message;
+  if (!message) return;
+  const reminder = `${Math.floor(now.getTime() / 60000)}:${time}:${message}`;
+  if (lastPillReminder === reminder) return;
+  lastPillReminder = reminder;
+  pillBanner.textContent = message;
+  if (globalThis.Notification?.permission !== 'granted') return;
+  try {
+    const registration = await navigator.serviceWorker?.getRegistration();
+    if (lastPillReminder !== reminder || localStorage.getItem(pillTimeKey) !== time ||
+        !pillReminderMessage(new Date(), time)) return;
+    await registration?.showNotification('Pantry Math', {
+      body: message,
+      tag: pillNotificationTag,
+      renotify: true
+    });
+  } catch {
+    // The in-app reminder is already visible.
+  }
+}
+
+$('#pill-time').addEventListener('change', (event) => {
+  const time = event.currentTarget.value;
+  if (time) localStorage.setItem(pillTimeKey, time);
+  else localStorage.removeItem(pillTimeKey);
+  void closePillNotification().catch(() => {});
+  void checkPillReminder();
+});
+$('#pill-taken').addEventListener('change', (event) => {
+  activeDayLog.pillTaken = event.currentTarget.checked;
+  saveDailyLog(activeDayLog);
+  if (activeDayLog.date === localDateKey() && activeDayLog.pillTaken) {
+    void closePillNotification().catch(() => {});
+  }
+  void checkPillReminder();
+});
+$('#pill-enable-alerts').addEventListener('click', async () => {
+  const status = $('#pill-notification-status');
+  try {
+    const permission = await globalThis.Notification?.requestPermission();
+    const registration = await navigator.serviceWorker?.getRegistration();
+    status.textContent = permission === 'granted' && registration?.active
+      ? 'Device notifications enabled while the app is active.'
+      : 'Device notifications are unavailable here. In-app reminders are active when a time is set.';
+  } catch {
+    status.textContent = 'Device notifications are unavailable here. In-app reminders are still available.';
+  }
+});
+window.addEventListener('focus', checkPillReminder);
+document.addEventListener('visibilitychange', checkPillReminder);
+setInterval(checkPillReminder, 1000);
+void checkPillReminder();
+
+renderProducts(); renderRecipes(); setLogDate(localDateKey()); renderHistory();
     $('#archive-status').textContent = 'Backup restored successfully.';
   } catch (error) { $('#archive-status').textContent = error.message || 'The backup could not be restored.'; }
   event.target.value = '';
