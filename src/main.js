@@ -679,20 +679,32 @@ $('#backup-file').addEventListener('change', async (event) => {
     if (!confirm('Restore this backup? Current Pantry Math data on this device will be replaced.')) return;
     restoreBackupData(data); activeDayLog = null; activeRecipe = null; selectedArchiveMonth = null;
     
+renderProducts(); renderRecipes(); setLogDate(localDateKey()); renderHistory();
+    $('#archive-status').textContent = 'Backup restored successfully.';
+  } catch (error) { $('#archive-status').textContent = error.message || 'The backup could not be restored.'; }
+  event.target.value = '';
+});
+$('#close-month').addEventListener('click', () => {
+  const month = $('#archive-month').value; const status = $('#archive-status'); status.textContent = '';
+  if (!month || month > previousMonthKey()) { status.textContent = 'Choose a completed month.'; return; }
+  if (getMonthlyArchives().some((archive) => archive.month === month)) { status.textContent = 'That month is already archived.'; return; }
+  const archive = buildMonthlyArchive(month);
+  if (!archive.trackedDays) { status.textContent = 'There are no logged days in that month.'; return; }
+  downloadBackup();
+  if (!confirm(`Your backup has been downloaded. Close ${month} and remove its detailed meal entries?`)) { status.textContent = 'Month closing cancelled; no history was removed.'; return; }
+  const sourceLogs = Object.fromEntries(Object.entries(getAllDailyLogs()).filter(([date, log]) => date.startsWith(`${month}-`) && log.items?.length));
+  saveMonthlyArchive(archive, sourceLogs); selectedArchiveMonth = month; activeDayLog = null; renderHistory(); updateArchiveReminder();
+  status.textContent = 'Month closed and archived successfully.';
+});
+$('#archive-list').addEventListener('click', (event) => { const card = event.target.closest('[data-archive]'); if (card) { selectedArchiveMonth = card.dataset.archive; renderHistory(); } });
+$('#archive-detail').addEventListener('click', (event) => {
+  if (event.target.id !== 'undo-archive') return;
+  if (confirm('Restore the detailed daily records for this month and remove its archive?')) { undoMonthlyArchive(selectedArchiveMonth); selectedArchiveMonth = null; renderHistory(); updateArchiveReminder(); }
+});
+
 const pillTimeKey = 'pantry-math:pill-time';
 const pillNotificationTag = 'pantry-math:pill-reminder';
 let lastPillReminder = '';
-const pillPanel = document.createElement('section');
-pillPanel.className = 'daily-goals';
-pillPanel.innerHTML = `
-  <h2>Daily pill</h2>
-  <label>Reminder time <input id="pill-time" type="time"></label>
-  <label><input id="pill-taken" type="checkbox"> Took my pill</label>
-  <button id="pill-enable-alerts" class="secondary" type="button">Enable device notifications</button>
-  <small>Keep Pantry Math open and active for timed reminders.</small>
-  <p id="pill-notification-status" role="status"></p>
-`;
-$('#today-view .daily-summary').after(pillPanel);
 const pillBanner = document.createElement('p');
 pillBanner.className = 'status';
 pillBanner.hidden = true;
@@ -782,29 +794,6 @@ window.addEventListener('focus', checkPillReminder);
 document.addEventListener('visibilitychange', checkPillReminder);
 setInterval(checkPillReminder, 1000);
 void checkPillReminder();
-
-renderProducts(); renderRecipes(); setLogDate(localDateKey()); renderHistory();
-    $('#archive-status').textContent = 'Backup restored successfully.';
-  } catch (error) { $('#archive-status').textContent = error.message || 'The backup could not be restored.'; }
-  event.target.value = '';
-});
-$('#close-month').addEventListener('click', () => {
-  const month = $('#archive-month').value; const status = $('#archive-status'); status.textContent = '';
-  if (!month || month > previousMonthKey()) { status.textContent = 'Choose a completed month.'; return; }
-  if (getMonthlyArchives().some((archive) => archive.month === month)) { status.textContent = 'That month is already archived.'; return; }
-  const archive = buildMonthlyArchive(month);
-  if (!archive.trackedDays) { status.textContent = 'There are no logged days in that month.'; return; }
-  downloadBackup();
-  if (!confirm(`Your backup has been downloaded. Close ${month} and remove its detailed meal entries?`)) { status.textContent = 'Month closing cancelled; no history was removed.'; return; }
-  const sourceLogs = Object.fromEntries(Object.entries(getAllDailyLogs()).filter(([date, log]) => date.startsWith(`${month}-`) && log.items?.length));
-  saveMonthlyArchive(archive, sourceLogs); selectedArchiveMonth = month; activeDayLog = null; renderHistory(); updateArchiveReminder();
-  status.textContent = 'Month closed and archived successfully.';
-});
-$('#archive-list').addEventListener('click', (event) => { const card = event.target.closest('[data-archive]'); if (card) { selectedArchiveMonth = card.dataset.archive; renderHistory(); } });
-$('#archive-detail').addEventListener('click', (event) => {
-  if (event.target.id !== 'undo-archive') return;
-  if (confirm('Restore the detailed daily records for this month and remove its archive?')) { undoMonthlyArchive(selectedArchiveMonth); selectedArchiveMonth = null; renderHistory(); updateArchiveReminder(); }
-});
 
 renderProducts(); renderRecipes(); setLogDate(localDateKey()); renderHistory();
 
