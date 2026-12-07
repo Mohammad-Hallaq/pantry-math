@@ -1,7 +1,7 @@
 import './style.css';
 import { BrowserMultiFormatReader } from '@zxing/browser';
 import { NUTRIENTS, EMPTY_NUTRITION, calculateNutritionForWeight, calculateServingNutrition, sumNutrition, calculateNutritionPer100g, calculatePortionNutrition, calculateNetWeight, isNutritionGoalMet, formatNutrition, isValidNutrition, normalizeNutrition, roundToTwo } from './nutrition.js';
-import { getProducts, saveProduct, getProductByBarcode, productNutrition, getCookingContainers, saveCookingContainer, deleteCookingContainer, getRecipes, saveRecipe, deleteRecipe, getDailyLog, saveDailyLog, getAllDailyLogs, getMonthlyArchives, saveMonthlyArchive, undoMonthlyArchive, createBackupData, restoreBackupData } from './storage.js';
+import { getBodyWeight, saveBodyWeight, getProducts, saveProduct, getProductByBarcode, productNutrition, getCookingContainers, saveCookingContainer, deleteCookingContainer, getRecipes, saveRecipe, deleteRecipe, getDailyLog, saveDailyLog, getAllDailyLogs, getMonthlyArchives, saveMonthlyArchive, undoMonthlyArchive, createBackupData, restoreBackupData } from './storage.js';
 
 const $ = (selector) => document.querySelector(selector);
 const nutrientLabels = { calories: 'Calories', protein: 'Protein', carbs: 'Carbs', fat: 'Fat', fiber: 'Fiber', sugar: 'Sugar' };
@@ -89,8 +89,10 @@ async function lookupBarcode(value) {
 }
 
 function renderProducts() {
-  const products = getProducts().sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true })); $('#product-count').textContent = `${products.length} saved`;
-  $('#products-list').innerHTML = products.length ? products.map((product) => `<button class="saved-card" data-product="${product.id}"><span class="card-kicker">${product.barcode ? 'Scanned product' : 'Manual food'}</span><strong>${escapeHtml(product.name)}</strong><small>${formatNutrition(productNutrition(product).calories, 'calories')} kcal / 100 g</small></button>`).join('') : '<div class="empty-state">No saved products yet. Scan a barcode or create one manually.</div>';
+  const query = $('#saved-product-search').value.trim().toLowerCase();
+  const allProducts = getProducts();
+  const products = allProducts.filter((product) => product.name.toLowerCase().includes(query) || String(product.barcode ?? '').includes(query)).sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true })); $('#product-count').textContent = query ? `${products.length} of ${allProducts.length} saved` : `${allProducts.length} saved`;
+  $('#products-list').innerHTML = products.length ? products.map((product) => `<button class="saved-card" data-product="${product.id}"><span class="card-kicker">${product.barcode ? 'Scanned product' : 'Manual food'}</span><strong>${escapeHtml(product.name)}</strong><small>${formatNutrition(productNutrition(product).calories, 'calories')} kcal / 100 g</small></button>`).join('') : query ? '<div class="empty-state">No matching products.</div>' : '<div class="empty-state">No saved products yet. Scan a barcode or create one manually.</div>';
 }
 
 function newRecipe() {
@@ -313,6 +315,11 @@ function renderDailyLog() {
   const dayTotal = dailyTotal();
   $('#daily-totals').innerHTML = macroMarkup(dayTotal);
   renderDailyGoals(dayTotal);
+  if (document.activeElement !== $('#body-weight') || $('#body-weight').dataset.date !== date) {
+    $('#body-weight').value = getBodyWeight(date) ?? '';
+    $('#body-weight').dataset.date = date;
+    $('#body-weight-status').textContent = '';
+  }
   renderPillTracker();
   $('#meal-sections').innerHTML = activeDayLog.meals.length ? activeDayLog.meals.map((meal) => {
     const items = activeDayLog.items.filter((item) => item.mealId === meal.id);
@@ -658,6 +665,15 @@ $('#daily-goal-grid').addEventListener('change', (event) => {
 });
 $('#copy-yesterday-goals').addEventListener('click', copyYesterdayGoals);
 $('#log-date').addEventListener('change', (event) => setLogDate(event.target.value));
+$('#saved-product-search').addEventListener('input', renderProducts);
+$('#body-weight-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const input = $('#body-weight');
+  const weight = input.value === '' ? undefined : input.valueAsNumber;
+  if (weight !== undefined && (!Number.isFinite(weight) || weight <= 0)) return;
+  saveBodyWeight(activeDayLog.date, weight);
+  $('#body-weight-status').textContent = weight === undefined ? 'Weight cleared for this day.' : 'Weight saved for this day.';
+});
 $('#previous-day').addEventListener('click', () => shiftLogDate(-1));
 $('#next-day').addEventListener('click', () => shiftLogDate(1));
 $('#today-button').addEventListener('click', () => setLogDate(localDateKey()));
