@@ -118,6 +118,19 @@ export function undoMonthlyArchive(month) {
   return true;
 }
 
+const BODY_WEIGHTS_KEY = 'pantry-math:body-weights';
+
+export function getBodyWeight(date) {
+  return read(BODY_WEIGHTS_KEY, {})[date];
+}
+
+export function saveBodyWeight(date, weight) {
+  const weights = read(BODY_WEIGHTS_KEY, {});
+  if (weight === undefined) delete weights[date];
+  else weights[date] = weight;
+  localStorage.setItem(BODY_WEIGHTS_KEY, JSON.stringify(weights));
+}
+
 export function createBackupData() {
   return {
     format: 'pantry-math-backup',
@@ -127,7 +140,8 @@ export function createBackupData() {
     recipes: getRecipes(),
     dailyLogs: getAllDailyLogs(),
     monthlyArchives: getMonthlyArchives(),
-    cookingContainers: getCookingContainers()
+    cookingContainers: getCookingContainers(),
+    bodyWeights: read(BODY_WEIGHTS_KEY, {})
   };
 }
 
@@ -139,6 +153,10 @@ export function restoreBackupData(data) {
   localStorage.setItem(RECIPES_KEY, JSON.stringify(data.recipes));
   localStorage.setItem(DAILY_LOGS_KEY, JSON.stringify(data.dailyLogs));
   localStorage.setItem(ARCHIVES_KEY, JSON.stringify(data.monthlyArchives));
+  if (data.bodyWeights && typeof data.bodyWeights === 'object' && !Array.isArray(data.bodyWeights)) {
+    const weights = Object.fromEntries(Object.entries(data.bodyWeights).filter(([date, weight]) => /^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isFinite(weight) && weight > 0));
+    localStorage.setItem(BODY_WEIGHTS_KEY, JSON.stringify(weights));
+  }
   if (Array.isArray(data.cookingContainers)) localStorage.setItem(COOKING_CONTAINERS_KEY, JSON.stringify(data.cookingContainers));
 }
 
