@@ -666,13 +666,17 @@ $('#daily-goal-grid').addEventListener('change', (event) => {
 $('#copy-yesterday-goals').addEventListener('click', copyYesterdayGoals);
 $('#log-date').addEventListener('change', (event) => setLogDate(event.target.value));
 $('#saved-product-search').addEventListener('input', renderProducts);
-$('#body-weight-form').addEventListener('submit', (event) => {
-  event.preventDefault();
-  const input = $('#body-weight');
+$('#body-weight-form').addEventListener('submit', (event) => event.preventDefault());
+$('#body-weight').addEventListener('input', (event) => {
+  const input = event.currentTarget;
+  const status = $('#body-weight-status');
+  if (!input.validity.valid) {
+    status.textContent = 'Enter a weight of at least 0.01 kg.';
+    return;
+  }
   const weight = input.value === '' ? undefined : input.valueAsNumber;
-  if (weight !== undefined && (!Number.isFinite(weight) || weight <= 0)) return;
-  saveBodyWeight(activeDayLog.date, weight);
-  $('#body-weight-status').textContent = weight === undefined ? 'Weight cleared for this day.' : 'Weight saved for this day.';
+  saveBodyWeight(input.dataset.date, weight);
+  status.textContent = weight === undefined ? 'Weight cleared for this day.' : 'Weight saved automatically.';
 });
 $('#previous-day').addEventListener('click', () => shiftLogDate(-1));
 $('#next-day').addEventListener('click', () => shiftLogDate(1));
