@@ -256,8 +256,8 @@ function dailyItemNutrition(item) {
   return calculateNutritionForWeight(base, quantity * 100);
 }
 
-function dailyTotal() {
-  return sumNutrition((activeDayLog?.items ?? []).map(dailyItemNutrition));
+function dailyTotal(log = activeDayLog) {
+  return log?.freeDay ? normalizeNutrition(log.freeDay) : sumNutrition((log?.items ?? []).map(dailyItemNutrition));
 }
 
 function renderDailyGoals(total) {
@@ -313,6 +313,8 @@ function renderDailyLog() {
   const displayDate = new Date(`${date}T12:00:00`).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
   $('#day-heading').textContent = isToday ? `Today · ${displayDate}` : displayDate;
   const dayTotal = dailyTotal();
+  $('#free-day').setAttribute('aria-pressed', String(Boolean(activeDayLog.freeDay)));
+  $('#free-day-note').textContent = activeDayLog.freeDay ? 'Free day active. Daily totals use the goals saved when you turned it on.' : '';
   $('#daily-totals').innerHTML = macroMarkup(dayTotal);
   renderDailyGoals(dayTotal);
   if (document.activeElement !== $('#body-weight') || $('#body-weight').dataset.date !== date) {
@@ -485,10 +487,10 @@ function divideNutrition(nutrition, divisor) {
 }
 
 function buildMonthlyArchive(month) {
-  const sourceLogs = Object.fromEntries(Object.entries(getAllDailyLogs()).filter(([date, log]) => date.startsWith(`${month}-`) && log.items?.length));
+  const sourceLogs = Object.fromEntries(Object.entries(getAllDailyLogs()).filter(([date, log]) => date.startsWith(`${month}-`) && (log.freeDay || log.items?.length)));
   const dailyTotals = Object.entries(sourceLogs).sort(([a], [b]) => a.localeCompare(b)).map(([date, rawLog]) => {
     const log = normalizeDailyLog(structuredClone(rawLog));
-    return { date, nutrition: sumNutrition(log.items.map(dailyItemNutrition)) };
+    return { date, nutrition: dailyTotal(log) };
   });
   const totals = sumNutrition(dailyTotals.map((day) => day.nutrition));
   const [year, monthNumber] = month.split('-').map(Number);
@@ -543,7 +545,7 @@ function renderHistory() {
 function updateArchiveReminder() {
   const archived = new Set(getMonthlyArchives().map((item) => item.month));
   const currentMonth = localDateKey().slice(0, 7);
-  const available = Object.entries(getAllDailyLogs()).filter(([date, log]) => date.slice(0, 7) < currentMonth && log.items?.length).map(([date]) => date.slice(0, 7)).sort()[0];
+  const available = Object.entries(getAllDailyLogs()).filter(([date, log]) => date.slice(0, 7) < currentMonth && (log.freeDay || log.items?.length)).map(([date]) => date.slice(0, 7)).sort()[0];
   const reminder = $('#archive-reminder');
   reminder.hidden = !available || archived.has(available);
   if (!reminder.hidden) { const title = new Date(`${available}-01T12:00:00`).toLocaleDateString(undefined, { month: 'long', year: 'numeric' }); reminder.textContent = `${title} is complete — review and close the month →`; reminder.dataset.month = available; }
@@ -663,6 +665,30 @@ $('#daily-goal-grid').addEventListener('change', (event) => {
   saveDailyLog(activeDayLog);
   renderDailyLog();
 });
+const freeDayButton = document.createElement('button');
+freeDayButton.id = 'free-day';
+freeDayButton.type = 'button';
+freeDayButton.className = 'secondary';
+freeDayButton.textContent = 'Free day';
+const freeDayNote = document.createElement('p');
+freeDayNote.id = 'free-day-note';
+freeDayNote.setAttribute('role', 'status');
+$('#daily-goal-status').after(freeDayButton, freeDayNote);
+
+freeDayButton.addEventListener('click', () => {
+  if (activeDayLog.freeDay) {
+    delete activeDayLog.freeDay;
+  } else {
+    const goals = normalizeNutrition(activeDayLog.goals);
+    if (!NUTRIENTS.some((key) => goals[key] > 0)) {
+      freeDayNote.textContent = 'Set at least one daily goal first.';
+      return;
+    }
+    activeDayLog.freeDay = goals;
+  }
+  saveDailyLog(activeDayLog);
+  renderDailyLog();
+});
 $('#copy-yesterday-goals').addEventListener('click', copyYesterdayGoals);
 $('#log-date').addEventListener('change', (event) => setLogDate(event.target.value));
 $('#saved-product-search').addEventListener('input', renderProducts);
@@ -712,7 +738,7 @@ $('#close-month').addEventListener('click', () => {
   if (!archive.trackedDays) { status.textContent = 'There are no logged days in that month.'; return; }
   downloadBackup();
   if (!confirm(`Your backup has been downloaded. Close ${month} and remove its detailed meal entries?`)) { status.textContent = 'Month closing cancelled; no history was removed.'; return; }
-  const sourceLogs = Object.fromEntries(Object.entries(getAllDailyLogs()).filter(([date, log]) => date.startsWith(`${month}-`) && log.items?.length));
+  const sourceLogs = Object.fromEntries(Object.entries(getAllDailyLogs()).filter(([date, log]) => date.startsWith(`${month}-`) && (log.freeDay || log.items?.length)));
   saveMonthlyArchive(archive, sourceLogs); selectedArchiveMonth = month; activeDayLog = null; renderHistory(); updateArchiveReminder();
   status.textContent = 'Month closed and archived successfully.';
 });
